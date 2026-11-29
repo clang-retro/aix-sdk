@@ -116,10 +116,11 @@ compiles for it; its sysroot is picolibc with its AIX PS/2 layer
 
 clang links with ld.lld and the sysroot's `aixps2.ld` and then writes the
 COFF program (magic 0x175, demand paged) with `llvm-elf2coff`: the text at
-0x10d0, the data at 0x400000 plus the text's end modulo 4K, so that each
+0x100d0, the data at 0x400000 plus the text's end modulo 4K, so that each
 section's address matches its offset in the file as the kernel pages them
-in. AIX PS/2's own `ld` puts the text a page lower, in page 0; the higher
-one leaves page 0 unmapped and lets Linux load the program.
+in. AIX PS/2's own `ld` puts the text 64K lower, in page 0; the higher
+one leaves the low pages unmapped and lets Linux load the program, which
+maps nothing below `vm.mmap_min_addr` (64K on most distributions).
 
 System calls go through `lcall $7,$0`, with the System V numbers for the
 old calls and AIX PS/2's own for `rename`, `gettimeofday`, `statx` and

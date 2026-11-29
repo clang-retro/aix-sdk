@@ -10,8 +10,9 @@
  * Linux doesn't load COFF programs, so aixps2run makes an ELF file in
  * memory with a program header for the COFF text and one for the data and
  * bss, at their addresses, in front of the COFF file itself, and Linux
- * loads that. It needs the text out of page 0, which Linux keeps
- * unmapped: clang's aixps2.ld links it at 0x10d0.
+ * loads that. It needs the text above vm.mmap_min_addr (64K on most
+ * distributions), below which Linux maps nothing: clang's aixps2.ld links
+ * it at 0x100d0.
  *
  * Then aixps2run follows the program with ptrace. AIX PS/2 programs make
  * system calls with lcall $7,$0, the number in eax and the arguments on
@@ -231,9 +232,18 @@ static int read_coff(const unsigned char *f, size_t n, struct coff *c, const cha
             return -1;
         }
     }
-    if (c->tvaddr < 0x1000) {
-        fprintf(stderr, "aixps2run: %s: the text is in page 0, which Linux keeps "
-                "unmapped; link it at 0x10d0 (clang's aixps2.ld does)\n", name);
+    unsigned long minaddr = 4096;
+    FILE *mf = fopen("/proc/sys/vm/mmap_min_addr", "r");
+    if (mf) {
+        if (fscanf(mf, "%lu", &minaddr) != 1 || minaddr < 4096)
+            minaddr = 4096;
+        fclose(mf);
+    }
+    if (c->tvaddr < minaddr) {
+        fprintf(stderr, "aixps2run: %s: the text is at 0x%x, below "
+                "vm.mmap_min_addr (0x%lx), where Linux maps nothing; link it "
+                "at 0x100d0 (clang's aixps2.ld does)\n", name,
+                (unsigned)c->tvaddr, minaddr);
         return -1;
     }
     if ((uint64_t)c->toff + c->tsize > n || (uint64_t)c->doff + c->dsize > n ||
