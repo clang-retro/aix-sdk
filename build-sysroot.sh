@@ -21,8 +21,9 @@
 #
 #   usr/include/  picolibc's headers
 #   usr/lib/      crt0.o libc.a libm.a libclang_rt.builtins.a
-#                 unix.exp  the kernel calls the library imports from /unix
-#                 libc.exp  the symbols the program exports (errno)
+#   usr/lib/aix4/ (4.1 to 4.3), aix5/ (5.1 to 5.3), aix7/ (6.1 and later):
+#                 unix.exp  what the library imports from /unix on them
+#                 libaix.a  the calls whose kernel names differ by release
 #
 # Everything in it can be redistributed. Nothing from IBM is used.
 set -e
@@ -56,8 +57,14 @@ meson setup "$pb" "$PICOLIBC_SRC" \
 ninja -C "$pb" install >>"$WORK/picolibc.log" 2>&1 ||
   { grep -E 'error|FAILED' "$WORK/picolibc.log" | head -20; exit 1; }
 cp -R "$pi/include/." "$out/usr/include/"
-for f in crt0.o libc.a libm.a unix.exp libc.exp; do
+for f in crt0.o libc.a libm.a; do
   cp "$pi/lib/$f" "$out/usr/lib/"
+done
+# The kernel calls each group of AIX releases exports (clang picks the
+# directory from the target's version).
+for r in aix4 aix5 aix7; do
+  rm -rf "$out/usr/lib/$r"
+  cp -R "$pi/lib/$r" "$out/usr/lib/$r"
 done
 
 # compiler-rt builtins: 64-bit division and the like. They are built with

@@ -16,9 +16,11 @@
  * run what it builds. It is not an AIX emulator: only the kernel calls
  * below exist, and they map onto the host's own.
  *
- * Usage: aixrun [-v] [-k] program [args...]
+ * Usage: aixrun [-v] [-k] [-r RELEASE] program [args...]
  *   -v  trace every kernel call to stderr
  *   -k  list the kernel calls aixrun provides, and exit
+ *   -r  bind only the names that AIX RELEASE's /unix exports (4 for 4.1
+ *       to 4.3, 5 for 5.1 to 5.3, 7 for 7.2), as the real loader would
  */
 
 #include <errno.h>
@@ -295,13 +297,23 @@ static s32 to_int32(double d, int truncate) {
 
 typedef u32 (*kfn)(void);
 
+/* The AIX releases whose /unix exports a call by that name, as their
+   syscalls.exp (syscalls.imp from 5.1) lists it. */
+#define R4 1 /* 4.1 to 4.3 */
+#define R5 2 /* 5.1 to 5.3 */
+#define R7 4 /* 7.2 */
+#define RALL (R4 | R5 | R7)
+
 struct kcall {
   const char *name;
   kfn fn;
+  unsigned releases;
 };
 
+static unsigned release_mask; /* -r: only these names bind */
+
 static int aix_errno;     /* the error of the last failing kernel call */
-static u32 errno_addr;    /* guest errno variable, when the program has one */
+static u32 errno_addr;    /* the kernel errno the program imports, if it does */
 static u32 brk_start, brk_cur, brk_limit;
 
 static u32 fail(int host_err);
@@ -420,6 +432,27 @@ static u32 k_close(void) {
   return close(fd) < 0 ? fail(errno) : 0;
 }
 
+/* kreadv and kwritev(fd, struct iovec *, count, ext). */
+static u32 k_rwv(int writing) {
+  u32 iov = gpr[4], n = gpr[5], total = 0, i;
+  for (i = 0; i < n; i++) {
+    u32 base = rd32(iov + 8 * i), len = rd32(iov + 8 * i + 4);
+    long r;
+    if (len == 0)
+      continue;
+    r = writing ? write((int)gpr[3], addr(base, len, 0), len)
+                : read((int)gpr[3], addr(base, len, 1), len);
+    if (r < 0)
+      return total ? total : fail(errno);
+    total += (u32)r;
+    if ((u32)r < len)
+      break;
+  }
+  return total;
+}
+static u32 k_readv(void) { return k_rwv(0); }
+static u32 k_writev(void) { return k_rwv(1); }
+
 static u32 k_lseek(void) {
   long r = (long)lseek((int)gpr[3], (long)(s32)gpr[4], (int)gpr[5]);
   return r < 0 ? fail(errno) : (u32)r;
@@ -458,13 +491,6 @@ static u32 k_access(void) {
 }
 
 static u32 k_getpid(void) { return (u32)getpid(); }
-
-static u32 k_time(void) {
-  u32 t = (u32)time(NULL);
-  if (gpr[3])
-    wr32(gpr[3], t);
-  return t;
-}
 
 /* Fills in the 32-bit AIX struct stat (116 bytes) at guest address a. */
 static u32 put_stat(u32 a, u32 len, const struct stat *st) {
@@ -568,22 +594,21 @@ static u32 k_kill(void) {
 }
 
 static const struct kcall kcalls[] = {
-    {"_exit", k_exit},    {"exit", k_exit},
-    {"kwrite", k_write},  {"write", k_write},
-    {"kread", k_read},    {"read", k_read},
-    {"kopen", k_open},    {"open", k_open},
-    {"creat", k_creat},   {"close", k_close},
-    {"klseek", k_lseek},  {"lseek", k_lseek},
-    {"unlink", k_unlink}, {"mkdir", k_mkdir},
-    {"rmdir", k_rmdir},   {"chdir", k_chdir},
-    {"rename", k_rename}, {"access", k_access},
-    {"kaccess", k_access}, {"getpid", k_getpid},
-    {"_getpid", k_getpid}, {"time", k_time},
-    {"sbrk", k_sbrk},     {"__libc_sbrk", k_sbrk},
-    {"brk", k_brk},       {"kioctl", k_ioctl},
-    {"ioctl", k_ioctl},   {"kill", k_kill},
-    {"accessx", k_access}, {"statx", k_statx},
-    {"fstatx", k_fstatx}, {"gettimer", k_gettimer},
+    {"_exit", k_exit, RALL},        {"kreadv", k_readv, RALL},
+    {"kwritev", k_writev, RALL},    {"kread", k_read, R5 | R7},
+    {"kwrite", k_write, R5 | R7},   {"open", k_open, R4 | R5},
+    {"openx", k_open, R4 | R5},
+    {"kopen", k_open, R7},          {"creat", k_creat, RALL},
+    {"close", k_close, RALL},       {"lseek", k_lseek, RALL},
+    {"unlink", k_unlink, RALL},
+    {"mkdir", k_mkdir, RALL},       {"rmdir", k_rmdir, RALL},
+    {"chdir", k_chdir, RALL},       {"rename", k_rename, RALL},
+    {"accessx", k_access, RALL},    {"getpid", k_getpid, R4},
+    {"_getpid", k_getpid, R5 | R7}, {"sbrk", k_sbrk, RALL},
+    {"brk", k_brk, RALL},           {"kioctl", k_ioctl, RALL},
+    {"kill", k_kill, RALL},         {"statx", k_statx, RALL},
+    {"fstatx", k_fstatx, RALL},     {"gettimer", k_gettimer, R4},
+    {"appgettimer", k_gettimer, R5 | R7},
 };
 
 #define MAX_IMPORTS 256
@@ -709,11 +734,6 @@ static u32 load(const char *path) {
       memcpy(name, s, 8);
       name[8] = 0;
     }
-    if ((s[14] & 0x10) && !strcmp(name, "errno")) {
-      /* The program exports its errno variable for the kernel to set. */
-      errno_addr = be32(s + 8);
-      continue;
-    }
     if (!(s[14] & 0x40))
       continue; /* not an import */
     {
@@ -730,7 +750,7 @@ static u32 load(const char *path) {
         die("%s is imported from %s, but only /unix is available", name,
             base);
       if (!strcmp(name, "errno")) {
-        /* The program's errno variable, kept by the kernel. */
+        /* The kernel's errno, which every release exports as data. */
         u32 a = brk_start;
         brk_start += 16;
         brk_cur = brk_start;
@@ -743,6 +763,9 @@ static u32 load(const char *path) {
           found = &kcalls[k];
       if (!found)
         die("%s needs the kernel call %s, which aixrun does not provide",
+            path, name);
+      if (release_mask && !(found->releases & release_mask))
+        die("%s imports %s, which this AIX release's /unix does not export",
             path, name);
       if (nbound == MAX_IMPORTS)
         die("too many imports");
@@ -1405,6 +1428,11 @@ int main(int argc, char **argv) {
       for (k = 0; k < sizeof kcalls / sizeof kcalls[0]; k++)
         printf("%s\n", kcalls[k].name);
       return 0;
+    } else if (!strcmp(argv[i], "-r") && i + 1 < argc) {
+      const char *r = argv[++i];
+      release_mask = r[0] == '4' ? R4 : r[0] == '5' ? R5 : r[0] == '7' ? R7 : 0;
+      if (!release_mask)
+        die("unknown AIX release %s (4, 5 or 7)", r);
     } else if (!strcmp(argv[i], "--")) {
       i++;
       break;
@@ -1413,7 +1441,7 @@ int main(int argc, char **argv) {
     i++;
   }
   if (i >= argc) {
-    fprintf(stderr, "usage: aixrun [-v] [-k] program [args...]\n");
+    fprintf(stderr, "usage: aixrun [-v] [-k] [-r 4|5|7] program [args...]\n");
     return 127;
   }
 
