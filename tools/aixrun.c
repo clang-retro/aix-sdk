@@ -16,11 +16,13 @@
  * run what it builds. It is not an AIX emulator: only the kernel calls
  * below exist, and they map onto the host's own.
  *
- * Usage: aixrun [-v] [-k] [-r RELEASE] program [args...]
+ * Usage: aixrun [-v] [-k] [-p] [-r RELEASE] program [args...]
  *   -v  trace every kernel call to stderr
  *   -k  list the kernel calls aixrun provides, and exit
- *   -r  bind only the names that AIX RELEASE's /unix exports (4 for 4.1
- *       to 4.3, 5 for 5.1 to 5.3, 7 for 7.2), as the real loader would
+ *   -p  stop at an instruction the POWER architecture lacks (AIX 3)
+ *   -r  bind only the names that AIX RELEASE's /unix exports (3 for 3.2,
+ *       which also means -p, 4 for 4.1 to 4.3, 5 for 5.1 to 5.3, 7 for
+ *       7.2), as the real loader would
  */
 
 #include <errno.h>
@@ -299,7 +301,7 @@ typedef u32 (*kfn)(void);
 
 /* The AIX releases whose /unix exports a call by that name, as their
    syscalls.exp (syscalls.imp from 5.1) lists it. */
-#define R4 1 /* 4.1 to 4.3 */
+#define R4 1 /* 4.1 to 4.3, and 3.2 */
 #define R5 2 /* 5.1 to 5.3 */
 #define R7 4 /* 7.2 */
 #define RALL (R4 | R5 | R7)
@@ -1213,6 +1215,45 @@ static void step59(u32 insn) {
     fp_record();
 }
 
+/*
+ * -p: the program is for the POWER architecture (AIX 3 on the first
+ * RS/6000s), which lacks some PowerPC instructions. Returns the name of
+ * one, or NULL.
+ */
+static int power1;
+static const char *powerpc_only(u32 insn) {
+  u32 op = insn >> 26, xo = (insn >> 1) & 0x3ff;
+  if (op == 59)
+    return "single-precision floating point";
+  if (op == 31)
+    switch (xo & 0x1ff) {
+    case 40: return "subf";
+    case 491: return "divw";
+    case 459: return "divwu";
+    case 75: return "mulhw";
+    case 11: return "mulhwu";
+    }
+  if (op == 31)
+    switch (xo) {
+    case 954: return "extsb";
+    case 20: return "lwarx";
+    case 150: return "stwcx.";
+    case 983: return "stfiwx";
+    case 371: return "mftb";
+    }
+  if (op == 63) {
+    if (xo == 14 || xo == 15)
+      return "fctiw";
+    switch (xo & 0x1f) {
+    case 22: return "fsqrt";
+    case 23: return "fsel";
+    case 24: return "fres";
+    case 26: return "frsqrte";
+    }
+  }
+  return NULL;
+}
+
 static void run(void) {
   for (;;) {
     u32 insn, op;
@@ -1222,6 +1263,11 @@ static void run(void) {
       continue;
     }
     insn = rd32(pc);
+    if (power1) {
+      const char *what = powerpc_only(insn);
+      if (what)
+        die("%s at 0x%08x is not a POWER instruction", what, pc);
+    }
     pc += 4;
     icount++;
     op = insn >> 26;
@@ -1428,11 +1474,19 @@ int main(int argc, char **argv) {
       for (k = 0; k < sizeof kcalls / sizeof kcalls[0]; k++)
         printf("%s\n", kcalls[k].name);
       return 0;
+    } else if (!strcmp(argv[i], "-p")) {
+      power1 = 1;
     } else if (!strcmp(argv[i], "-r") && i + 1 < argc) {
       const char *r = argv[++i];
-      release_mask = r[0] == '4' ? R4 : r[0] == '5' ? R5 : r[0] == '7' ? R7 : 0;
+      /* AIX 3.2 exports what 4.1 to 4.3 do, and runs on the POWER. */
+      if (r[0] == '3')
+        power1 = 1;
+      release_mask = r[0] == '3' || r[0] == '4' ? R4
+                     : r[0] == '5'              ? R5
+                     : r[0] == '7'              ? R7
+                                                : 0;
       if (!release_mask)
-        die("unknown AIX release %s (4, 5 or 7)", r);
+        die("unknown AIX release %s (3, 4, 5 or 7)", r);
     } else if (!strcmp(argv[i], "--")) {
       i++;
       break;
@@ -1441,7 +1495,7 @@ int main(int argc, char **argv) {
     i++;
   }
   if (i >= argc) {
-    fprintf(stderr, "usage: aixrun [-v] [-k] [-r 4|5|7] program [args...]\n");
+    fprintf(stderr, "usage: aixrun [-v] [-k] [-p] [-r 3|4|5|7] program [args...]\n");
     return 127;
   }
 
