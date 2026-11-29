@@ -8,7 +8,8 @@ and Windows; nothing from IBM is needed to build a program.
 | System | Releases | State |
 |---|---|---|
 | IBM AIX | 4.1 to 5.3 (32-bit) | static programs work, tested in aixrun |
-| IBM AIX | 6.1 and later | should run the same programs; not tried |
+| IBM AIX | 7.2 | static programs for the 604 and later work, tested in aixrun |
+| IBM AIX | 6.1, 7.1 | assumed to match 7.2; not checked |
 
 The C library is [picolibc](https://github.com/clang-retro/picolibc) with
 its AIX layer (`libos/aix`). Nothing from IBM is in this repository or in
@@ -36,11 +37,17 @@ way IBM documents static linking (`ld -bnso -bI:/lib/syscalls.exp`):
   `__start` function descriptor.
 - AIX has no system call numbers. The kernel exports its calls by name
   from `/unix`, and the system loader binds a program's imports to them
-  when it starts. The sysroot's `unix.exp` lists the calls the C library
-  uses, and xcoff-ld makes the glue code (glink) that calls them through
-  their descriptors.
-- The kernel stores the error number of a failed call in the program's
-  exported `errno` variable (`libc.exp`); the C library maps AIX's error
+  when it starts. xcoff-ld makes the glue code (glink) that calls them
+  through their descriptors.
+- A few calls changed names between releases (`getpid` became `_getpid`
+  in 5.1, `gettimer` became `appgettimer`, and 7 has `kopen` where earlier
+  releases have `open`). So the sysroot has `usr/lib/aix4` (4.1 to 4.3),
+  `aix5` (5.1 to 5.3) and `aix7` (6.1 and later), each with the release's
+  `unix.exp` import list and a small `libaix.a`. clang picks one from the
+  target's version: `powerpc-ibm-aix4.3`, `powerpc-ibm-aix5.3`,
+  `powerpc-ibm-aix7.2`. A triple with no version means `aix7`.
+- The kernel stores the error number of a failed call in its own `errno`,
+  which programs import from `/unix`; the C library maps AIX's error
   numbers to its own when the program reads `errno`.
 - Static constructors and destructors (clang's `__sinit` and `__sterm`
   functions) are collected by xcoff-ld and run by the startup code and
@@ -50,12 +57,11 @@ way IBM documents static linking (`ld -bnso -bI:/lib/syscalls.exp`):
   `-mcpu=604` work too. Leave `pwr3`, `pwr4` and `pwr5` alone for now:
   clang turns on AltiVec for them, which those processors lack.
 
-The kernel call names (`kopen`, `kread`, `kwrite`, `klseek`, `kioctl`,
-`accessx`, `statx`, `fstatx`, `gettimer`, `_getpid` and the POSIX-named
-ones) and the errno mechanism follow what IBM documents and what AIX's
-`truss` shows, but have not been checked against a real
-`/lib/syscalls.exp` yet. Not done yet: 64-bit programs, and linking
-against AIX's shared `libc.a`.
+Every name the C library imports was checked against the
+`/usr/lib/syscalls.exp` (`syscalls.imp` from 5.1) of AIX 4.1, 4.2, 4.3,
+5.1, 5.2, 5.3 and 7.2. AIX 6.1 and 7.1 were not checked and are assumed
+to match 7.2. Not done yet: 64-bit programs, and linking against AIX's
+shared `libc.a`.
 
 ## Running programs on Linux
 
@@ -64,10 +70,12 @@ an interpreter for 32-bit PowerPC that loads a static AIX program,
 applies its loader relocations, binds its `/unix` imports to emulated
 kernel calls and runs it.
 
-    aixrun [-v] [-k] PROGRAM [ARGS...]
+    aixrun [-v] [-k] [-r 4|5|7] PROGRAM [ARGS...]
 
-`-v` prints each kernel call and `-k` lists the calls aixrun knows. Only
-the calls the sysroot's C library makes are emulated.
+`-v` prints each kernel call and `-k` lists the calls aixrun knows. `-r`
+binds only the names that release's `/unix` exports, so a program that
+would not load there fails. Only the calls the sysroot's C library makes
+are emulated.
 
 ## Tests
 
@@ -76,8 +84,8 @@ the calls the sysroot's C library makes are emulated.
 builds `examples/abitest.c` (calls, struct return, 64-bit, 128-bit and
 floating point arithmetic, varargs, setjmp, static constructors, malloc,
 files, directories, errors, the command line and time) at `-O0`, `-O2`
-and `-Os` and for three CPUs, and `examples/hello.c`, and runs them in
-aixrun. It also checks the XCOFF headers. The CI does the same with clang
+and `-Os`, for three CPUs and for AIX 4.3, 5.3 and 7.2, and
+`examples/hello.c`, and runs them in aixrun with each release's names. It also checks the XCOFF headers. The CI does the same with clang
 from clang-retro/llvm's `llvm-prebuilt` release.
 
 ## License

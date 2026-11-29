@@ -32,11 +32,12 @@ ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; fail=1; }
 
 # name expected-status expected-text program args...
+# RELEASE (4, 5 or 7) makes aixrun bind only what that release exports.
 check() {
   name=$1 status=$2 text=$3 prog=$4
   shift 4
   set +e
-  (cd "$out" && ABITEST=yes "$AIXRUN" "$prog" "$@") >"$out/$name.log" 2>&1
+  (cd "$out" && ABITEST=yes "$AIXRUN" -r "${RELEASE:-4}" "$prog" "$@") >"$out/$name.log" 2>&1
   got=$?
   set -e
   if [ $got -ne "$status" ]; then
@@ -51,7 +52,7 @@ check() {
 }
 
 # The versioned triple picks the 601 and the clang-retro link (xcoff-ld,
-# the SDK's crt0.o, libc, unix.exp and libc.exp).
+# the SDK's crt0.o, libc, and the AIX 4 libaix and unix.exp).
 flags="--target=powerpc-ibm-aix4.3 --sysroot=$SYSROOT -fuse-ld=lld -Wall -Werror"
 for o in -O0 -O2 -Os; do
   n=aix$o
@@ -68,6 +69,18 @@ for m in 603 604; do
     check "abitest-$m" 0 "abitest: destructor ran" "./abitest-$m" one "two words"
   else
     bad "build abitest-$m"
+  fi
+done
+# The other groups of releases, whose kernels name some calls differently
+# (clang's default CPU for 7.2 is the POWER7, so the 604 is given).
+for r in 5.3:5: 7.2:7:-mcpu=604; do
+  t=${r%%:*} rest=${r#*:} rel=${rest%%:*} cpu=${rest#*:}
+  if $CC --target=powerpc-ibm-aix$t --sysroot=$SYSROOT -fuse-ld=lld -Wall -Werror \
+      $cpu -O2 "$here/examples/abitest.c" -o "$out/abitest-aix$t"; then
+    ok "build abitest-aix$t"
+    RELEASE=$rel check "abitest-aix$t" 0 "abitest: destructor ran" "./abitest-aix$t" one "two words"
+  else
+    bad "build abitest-aix$t"
   fi
 done
 if $CC $flags -O2 "$here/examples/hello.c" -o "$out/hello"; then
@@ -92,7 +105,8 @@ h=$("$readobj" --file-headers --auxiliary-header --loader-section-header \
 if echo "$h" | grep -q 'Magic: 0x1DF' &&
    echo "$h" | grep -q 'Flags: 0x1007' &&
    echo "$h" | grep -q 'Name: __start' &&
-   echo "$h" | grep -q 'Name: kwrite' &&
+   echo "$h" | grep -q 'Name: kwritev' &&
+   echo "$h" | grep -q 'Name: errno' &&
    echo "$h" | grep -q 'ImportFileID: 0x1'; then
   ok "hello is a 32-bit XCOFF program importing from /unix"
 else
