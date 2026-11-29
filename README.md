@@ -7,6 +7,7 @@ and Windows; nothing from IBM is needed to build a program.
 
 | System | Releases | State |
 |---|---|---|
+| IBM AIX | 3.2 (POWER) | static programs work, tested in aixrun |
 | IBM AIX | 4.1 to 5.3 (32-bit) | static programs work, tested in aixrun |
 | IBM AIX | 7.2 | static programs for the 604 and later work, tested in aixrun |
 | IBM AIX | 6.1, 7.1 | assumed to match 7.2; not checked |
@@ -53,13 +54,21 @@ way IBM documents static linking (`ld -bnso -bI:/lib/syscalls.exp`):
   functions) are collected by xcoff-ld and run by the startup code and
   `exit`.
 - The code is for the PowerPC 601, clang's default for AIX 4 and 5, so
-  it runs on every machine those releases support. `-mcpu=603` and
+  it runs on every machine those releases support. For AIX 3
+  (`powerpc-ibm-aix3.2`), clang's default is `-mcpu=rios1`, the POWER
+  processors of the first RS/6000s: it leaves out the PowerPC-only
+  instructions (`divw`, `mulhw`, `extsb`, `subf`, single-precision
+  arithmetic, `fctiwz`, `lwarx`), and the sysroot's `usr/lib/aix3` has
+  the C library and builtins built that way. Code for the POWER runs on
+  the later PowerPCs too. `-mcpu=603` and
   `-mcpu=604` work too. Leave `pwr3`, `pwr4` and `pwr5` alone for now:
   clang turns on AltiVec for them, which those processors lack.
 
 Every name the C library imports was checked against the
-`/usr/lib/syscalls.exp` (`syscalls.imp` from 5.1) of AIX 4.1, 4.2, 4.3,
-5.1, 5.2, 5.3 and 7.2. AIX 6.1 and 7.1 were not checked and are assumed
+`/usr/lib/syscalls.exp` (`syscalls.imp` from 5.1) of AIX 3.2.5, 4.1,
+4.2, 4.3, 5.1, 5.2, 5.3 and 7.2. AIX 3.2 exports the same calls as 4.1
+to 4.3, with the same error numbers, open flags and `struct stat`, so
+`aix3` uses AIX 4's import list. AIX 6.1 and 7.1 were not checked and are assumed
 to match 7.2. Not done yet: 64-bit programs, and linking against AIX's
 shared `libc.a`.
 
@@ -70,11 +79,12 @@ an interpreter for 32-bit PowerPC that loads a static AIX program,
 applies its loader relocations, binds its `/unix` imports to emulated
 kernel calls and runs it.
 
-    aixrun [-v] [-k] [-r 4|5|7] PROGRAM [ARGS...]
+    aixrun [-v] [-k] [-p] [-r 3|4|5|7] PROGRAM [ARGS...]
 
 `-v` prints each kernel call and `-k` lists the calls aixrun knows. `-r`
 binds only the names that release's `/unix` exports, so a program that
-would not load there fails. Only the calls the sysroot's C library makes
+would not load there fails. `-p` stops at any instruction the POWER
+lacks; `-r 3` implies it. Only the calls the sysroot's C library makes
 are emulated.
 
 ## Tests
@@ -84,7 +94,8 @@ are emulated.
 builds `examples/abitest.c` (calls, struct return, 64-bit, 128-bit and
 floating point arithmetic, varargs, setjmp, static constructors, malloc,
 files, directories, errors, the command line and time) at `-O0`, `-O2`
-and `-Os`, for three CPUs and for AIX 4.3, 5.3 and 7.2, and
+and `-Os`, for three CPUs and for AIX 3.2 (on the POWER, at the three
+levels too), 4.3, 5.3 and 7.2, and
 `examples/hello.c`, and runs them in aixrun with each release's names. It also checks the XCOFF headers. The CI does the same with clang
 from clang-retro/llvm's `llvm-prebuilt` release.
 

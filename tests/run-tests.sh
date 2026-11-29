@@ -13,7 +13,7 @@
 # (default ./tests-out) gets the programs and their output.
 #
 # The tests build for clang's default CPU on AIX 4.3 (the 601), and for
-# the 603 and the 604 too. (clang gives -mcpu=pwr3, pwr4 and pwr5 AltiVec,
+# the 603 and the 604 too, and for AIX 3.2 on the POWER (rios1). (clang gives -mcpu=pwr3, pwr4 and pwr5 AltiVec,
 # which those POWER processors do not have, so they are not tested.)
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,7 +32,7 @@ ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; fail=1; }
 
 # name expected-status expected-text program args...
-# RELEASE (4, 5 or 7) makes aixrun bind only what that release exports.
+# RELEASE (3, 4, 5 or 7) makes aixrun bind only what that release exports.
 check() {
   name=$1 status=$2 text=$3 prog=$4
   shift 4
@@ -71,6 +71,17 @@ for m in 603 604; do
     bad "build abitest-$m"
   fi
 done
+# AIX 3, on the POWER: aixrun -r 3 stops at any PowerPC-only instruction.
+for o in -O0 -O2 -Os; do
+  n=aix3.2$o
+  if $CC --target=powerpc-ibm-aix3.2 --sysroot=$SYSROOT -fuse-ld=lld -Wall -Werror \
+      $o "$here/examples/abitest.c" -o "$out/abitest-$n"; then
+    ok "build abitest-$n"
+    RELEASE=3; check "abitest-$n" 0 "abitest: destructor ran" "./abitest-$n" one "two words"; RELEASE=
+  else
+    bad "build abitest-$n"
+  fi
+done
 # The other groups of releases, whose kernels name some calls differently
 # (clang's default CPU for 7.2 is the POWER7, so the 604 is given).
 for r in 5.3:5: 7.2:7:-mcpu=604; do
@@ -78,7 +89,7 @@ for r in 5.3:5: 7.2:7:-mcpu=604; do
   if $CC --target=powerpc-ibm-aix$t --sysroot=$SYSROOT -fuse-ld=lld -Wall -Werror \
       $cpu -O2 "$here/examples/abitest.c" -o "$out/abitest-aix$t"; then
     ok "build abitest-aix$t"
-    RELEASE=$rel check "abitest-aix$t" 0 "abitest: destructor ran" "./abitest-aix$t" one "two words"
+    RELEASE=$rel; check "abitest-aix$t" 0 "abitest: destructor ran" "./abitest-aix$t" one "two words"; RELEASE=
   else
     bad "build abitest-aix$t"
   fi
