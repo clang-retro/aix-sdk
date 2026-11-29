@@ -1,8 +1,8 @@
-// Checks the code generator and the C library on 32-bit AIX: calls with
-// mixed argument sizes, struct return, 64-bit, 128-bit and floating point
-// arithmetic, varargs, setjmp, static constructors, malloc, files,
-// directories, the command line and time. Prints one line per failure and
-// a summary.
+// Checks the code generator and the C library on 32-bit AIX (PowerPC, and
+// x86 for AIX PS/2): calls with mixed argument sizes, struct return, 64-bit,
+// 128-bit and floating point arithmetic, varargs, setjmp, static
+// constructors, malloc, files, directories, the command line and time.
+// Prints one line per failure and a summary.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
