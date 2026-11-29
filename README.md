@@ -2,7 +2,8 @@
 
 A sysroot, examples and tests for IBM AIX on 32-bit PowerPC, built with
 clang and its XCOFF linker, `xcoff-ld`, from
-[clang-retro/llvm](https://github.com/clang-retro/llvm). Both run on Linux
+[clang-retro/llvm](https://github.com/clang-retro/llvm), and another for
+AIX PS/2 on 32-bit x86 (see [AIX PS/2](#aix-ps2)). Both run on Linux
 and Windows; nothing from IBM is needed to build a program.
 
 | System | Releases | State |
@@ -11,6 +12,8 @@ and Windows; nothing from IBM is needed to build a program.
 | IBM AIX | 4.1 to 5.3 (32-bit) | static programs work, tested in aixrun |
 | IBM AIX | 7.2 | static programs for the 604 and later work, tested in aixrun |
 | IBM AIX | 6.1, 7.1 | assumed to match 7.2; not checked |
+| IBM AIX PS/2 | 1.2.1, 1.3 (x86) | static programs work, tested in aixps2run |
+| IBM AIX PS/2 | 1.1 | assumed to match 1.2.1; not checked |
 
 The C library is [picolibc](https://github.com/clang-retro/picolibc) with
 its AIX layer (`libos/aix`). Nothing from IBM is in this repository or in
@@ -98,6 +101,36 @@ and `-Os`, for three CPUs and for AIX 3.2 (on the POWER, at the three
 levels too), 4.3, 5.3 and 7.2, and
 `examples/hello.c`, and runs them in aixrun with each release's names. It also checks the XCOFF headers. The CI does the same with clang
 from clang-retro/llvm's `llvm-prebuilt` release.
+
+## AIX PS/2
+
+AIX PS/2 (1.1 to 1.3, for the PS/2 models 70 and 80 and later) is a
+different system on the 80386: a System V Release 3 kernel from Locus with
+BSD additions, and i386 COFF programs. clang's `i386-ibm-aixps2` target
+compiles for it; its sysroot is picolibc with its AIX PS/2 layer
+(`libos/aixps2`) and the builtins, for the i386.
+
+    BIN=.../bin LLVM_SRC=llvm PICOLIBC_SRC=picolibc ./build-sysroot-ps2.sh <bin>/../i386-ibm-aixps2
+    clang --target=i386-ibm-aixps2 hello.c -o hello
+    cc -o aixps2run tools/aixps2run.c && ./aixps2run ./hello
+
+clang links with ld.lld and the sysroot's `aixps2.ld` and then writes the
+COFF program (magic 0x175, demand paged) with `llvm-elf2coff`: the text at
+0x100d0, the data at 0x400000 plus the text's end modulo 4K, so that each
+section's address matches its offset in the file as the kernel pages them
+in. AIX PS/2's own `ld` puts the text 64K lower, in page 0; the higher
+one leaves the low pages unmapped and lets Linux load the program, which
+maps nothing below `vm.mmap_min_addr` (64K on most distributions).
+
+System calls go through `lcall $7,$0`, with the System V numbers for the
+old calls and AIX PS/2's own for `rename`, `gettimeofday`, `statx` and
+`fstatx`, all as in AIX PS/2 1.3's libc. `tools/aixps2run.c` runs the
+programs on an x86 Linux host that runs 32-bit programs: it wraps the COFF
+file in an ELF one for Linux to load and follows the program with ptrace,
+making the Linux call for each AIX PS/2 one, like sco-sdk's scorun.
+`tests/run-tests-ps2.sh` builds abitest and hello at `-O0`, `-O2` and
+`-Os` and for the i486 and runs them there. None of it has run on a real
+AIX PS/2 system yet.
 
 ## License
 
