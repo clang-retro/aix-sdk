@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Copyright (c) 2026 clang-retro contributors
 #
 # Build the examples for AIX PS/2 on 32-bit x86 and run them in aixps2run

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Copyright (c) 2026 clang-retro contributors
 #
 # Build the AIX sysroot for static programs on 32-bit PowerPC (AIX 4 and

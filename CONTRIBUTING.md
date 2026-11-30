@@ -1,17 +1,18 @@
 # Contributing
 
-Thank you for helping. clang-retro is free software under the GNU
-Affero General Public License, version 3 only. Its copyright belongs to
-the clang-retro contributors: each of them keeps the copyright in their
-own work.
+Thank you for helping. clang-retro is free software under the Apache
+License v2.0 with LLVM Exceptions (`Apache-2.0 WITH LLVM-exception`),
+the license of the LLVM Project. Its copyright belongs to the
+clang-retro contributors: each of them keeps the copyright in their own
+work.
 
 ## Your contribution's license
 
 By submitting a contribution (a pull request, patch, or any other code,
 documentation or data offered for inclusion) to a clang-retro
-repository, you license it under the GNU Affero General Public License,
-version 3 only, the license of the repository, and you certify the
-Developer Certificate of Origin below for it.
+repository, you license it under the Apache License v2.0 with LLVM
+Exceptions, the license of the repository, and you certify the Developer
+Certificate of Origin below for it.
 
 Add a `Signed-off-by: Your Name <your@email>` line to each commit
 (`git commit -s` does it) to show that you certify it.
