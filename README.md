@@ -1,5 +1,8 @@
 # aix-sdk
 
+[![built with clang-retro](https://clang-retro.github.io/assets/brand/badges/built-with.svg)](https://clang-retro.github.io/)
+[![target: AIX](https://clang-retro.github.io/assets/brand/badges/aix.svg)](https://github.com/clang-retro/aix-sdk)
+
 A sysroot, examples and tests for IBM AIX on 32-bit PowerPC, built with
 clang and its XCOFF linker, `xcoff-ld`, from
 [clang-retro/llvm](https://github.com/clang-retro/llvm), and another for
