@@ -5,5 +5,7 @@
   releases and CPUs.
 - [Running programs on Linux](running.md) with aixrun.
 - [Tests](testing.md)
+- [Completeness](completeness.md): how much of the AIX C library API
+  the sysroot has.
 - [AIX PS/2](aixps2.md): the 32-bit x86 target.
 - [License](license.md)

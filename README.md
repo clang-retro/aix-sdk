@@ -8,6 +8,9 @@ PowerPC and for AIX PS/2 on 32-bit x86. Use it with clang and its XCOFF
 linker from [clang-retro/llvm](https://github.com/clang-retro/llvm). You
 can build programs on Linux and Windows. You do not need files from IBM.
 
+Completeness: 34% of the AIX 4.3 C library API. Refer to
+[docs/completeness.md](docs/completeness.md).
+
 | System | Releases | State |
 |---|---|---|
 | IBM AIX | 3.2 (POWER) | static programs work, tested in aixrun |
