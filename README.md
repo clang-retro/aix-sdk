@@ -24,13 +24,28 @@ No program has operated on a real AIX system yet.
 
 ## Quick start
 
-    BIN=.../bin LLVM_SRC=llvm PICOLIBC_SRC=picolibc ./build-sysroot.sh <bin>/../powerpc-ibm-aix
-    clang --target=powerpc-ibm-aix4.3 hello.c -o hello
-    cc -o aixrun tools/aixrun.c -lm && ./aixrun ./hello
+Install the compiler and the AIX sysroots with one command
+(Linux x86_64):
+
+```sh
+curl -fsSL https://clang-retro.github.io/install.sh | sh -s -- aix
+export PATH="$HOME/.local/opt/clang-retro/bin:$PATH"
+clang --config=aix.cfg -O2 hello.c -o hello
+```
+
+Or use the Docker image (any host that runs Docker):
+
+```sh
+docker run --rm -v "$PWD:/src" ghcr.io/clang-retro/aix clang --config=aix.cfg -O2 hello.c -o hello
+```
+
+Refer to [Installing](docs/install.md) for all of the options, and to
+[Building](docs/building.md) to build the sysroot yourself.
 
 ## Documentation
 
-Refer to [docs/index.md](docs/index.md).
+Refer to [docs/index.md](docs/index.md) and
+[Installing](docs/install.md).
 
 ## License
 

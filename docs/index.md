@@ -1,5 +1,6 @@
 # AIX SDK documentation
 
+- [Installing](install.md): the install script and the Docker image
 - [Building the sysroot](building.md)
 - [What a program is](programs.md): the XCOFF layout, system calls,
   releases and CPUs.
