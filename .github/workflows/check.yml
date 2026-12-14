@@ -24,7 +24,7 @@ jobs:
     name: AIX (32-bit PowerPC)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install build tools
@@ -49,7 +49,7 @@ jobs:
           [ -x "$RUNNER_TEMP/llvm/bin/xcoff-ld" ] ||
             { echo "::error::$asset has no xcoff-ld yet"; exit 1; }
       - name: Get compiler-rt's builtins
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: clang-retro/llvm
           ref: ${{ env.LLVM_SHA }}
@@ -62,7 +62,7 @@ jobs:
             llvm/cmake
           persist-credentials: false
       - name: Get picolibc
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: clang-retro/picolibc
           path: picolibc
@@ -74,12 +74,12 @@ jobs:
       - name: Tests
         run: |
           CC=$BIN/clang SYSROOT=$PWD/sysroot/powerpc-ibm-aix tests/run-tests.sh tests-out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: powerpc-ibm-aix-sysroot
           path: sysroot/
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: aix-tests-out
@@ -90,7 +90,7 @@ jobs:
     name: AIX PS/2 (32-bit x86)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install build tools
@@ -115,7 +115,7 @@ jobs:
           [ -x "$RUNNER_TEMP/llvm/bin/llvm-elf2coff" ] ||
             { echo "::error::$asset has no llvm-elf2coff yet"; exit 1; }
       - name: Get compiler-rt's builtins
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: clang-retro/llvm
           ref: ${{ env.LLVM_SHA }}
@@ -128,7 +128,7 @@ jobs:
             llvm/cmake
           persist-credentials: false
       - name: Get picolibc
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: clang-retro/picolibc
           path: picolibc
@@ -140,12 +140,12 @@ jobs:
       - name: Tests
         run: |
           CC=$BIN/clang SYSROOT=$PWD/sysroot/i386-ibm-aixps2 tests/run-tests-ps2.sh tests-out-ps2
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: i386-ibm-aixps2-sysroot
           path: sysroot/
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: aixps2-tests-out
