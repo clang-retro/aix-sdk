@@ -10,24 +10,29 @@
 #
 #   BIN           directory with clang, xcoff-ld, llvm-ar and the other
 #                 LLVM tools (clang-retro/llvm, with the PowerPC back end)
-#   LLVM_SRC      clang-retro/llvm checkout (compiler-rt)
+#   LLVM_SRC      clang-retro/llvm checkout (compiler-rt, and runtimes,
+#                 libcxx, libcxxabi and libunwind for the C++ library)
 #   PICOLIBC_SRC  clang-retro/picolibc checkout
 #   WORK          build directory (default: ./build-aix)
 #   MCPU          CPU the AIX 4 and later libraries are built for
 #                 (default: 601)
+#   CXXLIB        no: do not build the C++ library (default: yes)
 #
 # OUT gets the layout clang's AIX driver links against with xcoff-ld (it
 # is the default sysroot when it is ../powerpc-ibm-aix from clang's bin
 # directory; otherwise pass it with --sysroot):
 #
-#   usr/include/  picolibc's headers
-#   usr/lib/      crt0.o libc.a libm.a libclang_rt.builtins.a
+#   usr/include/  picolibc's headers, and c++/v1/ with the C++ library's
+#                 headers
+#   usr/lib/      crt0.o libc.a libm.a libclang_rt.builtins.a, and the
+#                 C++ library: libc++.a (with libc++abi and libunwind in
+#                 it), libc++abi.a, libunwind.a, libc++experimental.a
 #   usr/lib/aix4/ (4.1 to 4.3), aix5/ (5.1 to 5.3), aix7/ (6.1 and later):
 #                 unix.exp  what the library imports from /unix on them
 #                 libaix.a  the calls whose kernel names differ by release
 #   usr/lib/aix3/ AIX 3, on the POWER, which lacks some PowerPC
 #                 instructions: crt0.o libc.a libm.a libclang_rt.builtins.a
-#                 built for -mcpu=rios1, with AIX 4's libaix.a and unix.exp
+#                 and the C++ library, built for -mcpu=rios1, with AIX 4's libaix.a and unix.exp
 #                 (3.2 exports the same calls)
 #
 # Everything in it can be redistributed. Nothing from IBM is used.
@@ -35,6 +40,7 @@ set -e
 out=${1:?usage: build-sysroot.sh OUT}
 : "${BIN:?set BIN}" "${LLVM_SRC:?set LLVM_SRC}" "${PICOLIBC_SRC:?set PICOLIBC_SRC}"
 WORK=${WORK:-$PWD/build-aix}
+here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out/usr/include" "$out/usr/lib" "$WORK"
 out=$(cd "$out" && pwd) WORK=$(cd "$WORK" && pwd)
 PATH=$BIN:$PATH
@@ -48,10 +54,11 @@ triple=powerpc-ibm-aix
 [ -x "$BIN/xcoff-ld" ] ||
   { echo "$BIN has no xcoff-ld (lld with XCOFF support)" >&2; exit 1; }
 
-# build CPU LIBDIR: picolibc and the compiler-rt builtins for CPU, into
-# LIBDIR (the headers into usr/include).
+# build CPU LIBDIR TRIPLE: picolibc, the compiler-rt builtins and the C++
+# library for CPU, into LIBDIR (the headers into usr/include). The C++
+# library is built for TRIPLE, the oldest release that LIBDIR is for.
 build() {
-  cpu=$1 lib=$2 flags=-mcpu=$1
+  cpu=$1 lib=$2 cxxtriple=$3 flags=-mcpu=$1
   w=$WORK/$cpu
   mkdir -p "$lib" "$w"
 
@@ -96,10 +103,20 @@ build() {
   ninja -C "$bb" >>"$w/builtins.log" 2>&1 ||
     { grep -E 'error|FAILED' "$w/builtins.log" | head -20; exit 1; }
   cp "$bb"/lib/aix/libclang_rt.builtins-*.a "$lib/libclang_rt.builtins.a"
+
+  # The C++ library (tools/build-libcxx.sh). clang's integrated assembler
+  # cannot assemble libunwind's XCOFF assembly: the C version of those
+  # functions is used.
+  if [ "${CXXLIB:-yes}" != no ]; then
+    BIN=$BIN LLVM_SRC=$LLVM_SRC TARGET=$cxxtriple FLAGS=$flags \
+      LIBDIR=${lib#"$out"/} WORK=$w/libcxx \
+      CMAKE_ARGS=-DLIBUNWIND_XCOFF_REGISTERS_IN_C=ON \
+      sh "$here/tools/build-libcxx.sh" "$out"
+  fi
 }
 
 # AIX 4 and later, on PowerPC.
-build "${MCPU:-601}" "$out/usr/lib"
+build "${MCPU:-601}" "$out/usr/lib" powerpc-ibm-aix4.1
 # The kernel calls each group of AIX releases exports (clang picks the
 # directory from the target's version).
 for r in aix4 aix5 aix7; do
@@ -109,6 +126,6 @@ done
 
 # AIX 3, on the POWER.
 rm -rf "$out/usr/lib/aix3"
-build rios1 "$out/usr/lib/aix3"
+build rios1 "$out/usr/lib/aix3" powerpc-ibm-aix3.2
 cp "$pi/lib/aix4/libaix.a" "$pi/lib/aix4/unix.exp" "$out/usr/lib/aix3/"
 echo "sysroot written to $out"

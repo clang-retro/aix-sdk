@@ -22,6 +22,9 @@ Completeness: 34% of the AIX 4.3 C library API. Refer to
 
 No program has operated on a real AIX system yet.
 
+The sysroots also have the C++ standard library (C++26). Refer to
+[docs/cxx.md](docs/cxx.md).
+
 ## Quick start
 
 Install the compiler and the AIX sysroots with one command

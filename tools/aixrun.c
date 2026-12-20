@@ -526,7 +526,9 @@ static u32 put_stat(u32 a, u32 len, const struct stat *st) {
 
 static u32 k_statx(void) {
   struct stat st;
-  if (stat(gstr(gpr[3]), &st) < 0)
+  /* Command bit 1 (STX_LINK) does not follow a symbolic link. */
+  int r = (gpr[6] & 1) ? lstat(gstr(gpr[3]), &st) : stat(gstr(gpr[3]), &st);
+  if (r < 0)
     return fail(errno);
   return put_stat(gpr[4], gpr[5], &st);
 }

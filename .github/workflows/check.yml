@@ -60,6 +60,14 @@ jobs:
             compiler-rt/include
             cmake
             llvm/cmake
+            runtimes
+            libcxx
+            libcxxabi
+            libunwind
+            libc/shared
+            libc/src/__support
+            libc/hdr
+            libc/include
           persist-credentials: false
       - name: Get picolibc
         uses: actions/checkout@v7
@@ -126,6 +134,14 @@ jobs:
             compiler-rt/include
             cmake
             llvm/cmake
+            runtimes
+            libcxx
+            libcxxabi
+            libunwind
+            libc/shared
+            libc/src/__support
+            libc/hdr
+            libc/include
           persist-credentials: false
       - name: Get picolibc
         uses: actions/checkout@v7
