@@ -20,10 +20,14 @@ maps nothing below `vm.mmap_min_addr` (64K on most distributions).
 
 System calls go through `lcall $7,$0`, with the System V numbers for the
 old calls and AIX PS/2's own for `rename`, `gettimeofday`, `statx` and
-`fstatx`, all as in AIX PS/2 1.3's libc. `tools/aixps2run.c` runs the
+`fstatx`, all as in AIX PS/2 1.3's libc. The library also uses the
+System V calls `link`, `chmod`, `utime`, `fcntl`, `getdents`, `statfs`,
+`fstatfs`, `poll` and `pause`. The numbers of `symlink`, `readlink`,
+`truncate` and `fchmod` on AIX PS/2 are not known, thus these calls fail
+with `ENOSYS`. `tools/aixps2run.c` runs the
 programs on an x86 Linux host that runs 32-bit programs: it wraps the COFF
 file in an ELF one for Linux to load and follows the program with ptrace,
 making the Linux call for each AIX PS/2 one, like sco-sdk's scorun.
 `tests/run-tests-ps2.sh` builds abitest and hello at `-O0`, `-O2` and
-`-Os` and for the i486 and runs them there. None of it has run on a real
+`-Os` and for the i486, and the C++26 test, and runs them there. None of it has run on a real
 AIX PS/2 system yet.

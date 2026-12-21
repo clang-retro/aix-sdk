@@ -80,6 +80,8 @@ enum {
     L_access = 33, L_kill = 37, L_rename = 38, L_mkdir = 39, L_rmdir = 40,
     L_brk = 45, L_ioctl = 54, L_gettimeofday = 78, L_stat64 = 195,
     L_lstat64 = 196, L_fstat64 = 197, L_exit_group = 252,
+    L_chmod = 15, L_pause = 29, L_utime = 30, L_fcntl = 55, L_poll = 168,
+    L_getdents64 = 220, L_statfs64 = 268, L_fstatfs64 = 269,
 };
 
 /* AIX PS/2's numbers (from its libc): System V's for the old calls. */
@@ -89,9 +91,56 @@ enum {
     A_lseek = 19, A_getpid = 20, A_access = 33, A_kill = 37, A_ioctl = 54,
     A_rmdir = 79, A_mkdir = 80, A_gettimeofday = 182, A_rename = 222,
     A_statx = 248, A_fstatx = 249,
+    /* The System V Release 3 calls. */
+    A_chmod = 15, A_pause = 29, A_utime = 30, A_statfs = 35, A_fstatfs = 38,
+    A_fcntl = 62, A_getdents = 81, A_poll = 87,
 };
 
-enum { X_none, X_brk, X_stat, X_ioctl };
+enum { X_none, X_brk, X_stat, X_ioctl, X_dents, X_statfs };
+
+/* Linux directory entries (struct linux_dirent64), n bytes at l, to System
+ * V ones (d_ino and d_off of 32 bits, d_reclen, d_name) at b. Returns the
+ * size of the System V entries, which is not more than n. */
+static size_t dents_to_sysv(const unsigned char *l, size_t n, unsigned char *b)
+{
+    size_t out = 0;
+    for (size_t o = 0; o + 19 < n;) {
+        uint64_t ino, off;
+        uint16_t lreclen, reclen;
+        memcpy(&ino, l + o, 8);
+        memcpy(&off, l + o + 8, 8);
+        memcpy(&lreclen, l + o + 16, 2);
+        if (lreclen < 20)
+            break;
+        const char *name = (const char *)l + o + 19;
+        size_t      len = strnlen(name, lreclen - 19);
+        uint32_t    ino32 = (uint32_t)ino, off32 = (uint32_t)off;
+        reclen = (uint16_t)((10 + len + 1 + 3) & ~3u);
+        memset(b + out, 0, reclen);
+        memcpy(b + out, &ino32, 4);
+        memcpy(b + out + 4, &off32, 4);
+        memcpy(b + out + 8, &reclen, 2);
+        memcpy(b + out + 10, name, len);
+        out += reclen;
+        o += lreclen;
+    }
+    return out;
+}
+
+/* Linux struct statfs64 (i386, 84 bytes) at l to the System V struct
+ * statfs (40 bytes: a short, then six longs, the name and the pack) at b. */
+static void statfs_to_sysv(const unsigned char *l, unsigned char *b)
+{
+    uint32_t v[6];
+    memset(b, 0, 40);
+    v[0] = *(const uint32_t *)(l + 4);            /* f_bsize */
+    v[1] = *(const uint32_t *)(l + 60);           /* f_frsize */
+    v[2] = (uint32_t)*(const uint64_t *)(l + 8);  /* f_blocks */
+    v[3] = (uint32_t)*(const uint64_t *)(l + 16); /* f_bfree */
+    v[4] = (uint32_t)*(const uint64_t *)(l + 32); /* f_files */
+    v[5] = (uint32_t)*(const uint64_t *)(l + 40); /* f_ffree */
+    memcpy(b + 4, v, 24);
+}
 
 static int   verbose;
 static pid_t child;
@@ -432,6 +481,18 @@ int main(int argc, char **argv)
                 la[1] = scratch; extra = X_stat;
             }
             break;
+        case A_chmod: nr = L_chmod; break;
+        case A_pause: nr = L_pause; break;
+        case A_utime: nr = L_utime; break;
+        case A_statfs: nr = L_statfs64; la[1] = 84; la[2] = scratch; extra = X_statfs; break;
+        case A_fstatfs: nr = L_fstatfs64; la[1] = 84; la[2] = scratch; extra = X_statfs; break;
+        case A_fcntl:
+            /* F_DUPFD, F_GETFD, F_SETFD, F_GETFL: the same numbers. */
+            if (arg[1] <= 3)
+                nr = L_fcntl;
+            break;
+        case A_getdents: nr = L_getdents64; extra = X_dents; break;
+        case A_poll: nr = L_poll; break;
         default: break;
         }
 
@@ -472,6 +533,23 @@ int main(int argc, char **argv)
                 res = 0;
             } else if (extra == X_ioctl) {
                 res = 0;
+            } else if (extra == X_statfs) {
+                unsigned char l[84], b[40];
+                rmem(scratch, l, 84);
+                statfs_to_sysv(l, b);
+                wmem(arg[1], b, 40);
+                res = 0;
+            } else if (extra == X_dents && res > 0) {
+                unsigned char *l = malloc((size_t)res), *b = malloc((size_t)res);
+                if (l && b && rmem(arg[1], l, (size_t)res) == 0) {
+                    size_t out = dents_to_sysv(l, (size_t)res, b);
+                    wmem(arg[1], b, out);
+                    res = (long)out;
+                } else {
+                    res = -12; /* ENOMEM */
+                }
+                free(l);
+                free(b);
             }
         }
         if (verbose)

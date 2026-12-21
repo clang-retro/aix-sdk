@@ -9,4 +9,5 @@
 - [Completeness](completeness.md): how much of the AIX C library API
   the sysroot has.
 - [AIX PS/2](aixps2.md): the 32-bit x86 target.
+- [C++](cxx.md): libc++, exceptions and their limits.
 - [License](license.md)
