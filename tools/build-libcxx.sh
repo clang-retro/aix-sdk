@@ -18,6 +18,10 @@
 #   INCDIR    the directory of the headers in SYSROOT (default: usr/include)
 #   CMAKE_ARGS  more cmake arguments, for one target
 #   WORK      build directory (default: ./build-libcxx-$TARGET)
+#   TZDATA    directory with the IANA time zone data, tzdata.zi and
+#             leap-seconds.list (default: /usr/share/zoneinfo, which Linux
+#             distributions fill from their tzdata package). The tz data
+#             is in the public domain.
 #
 # SYSROOT gets:
 #
@@ -29,14 +33,19 @@
 #   LIBDIR/libunwind.a    libunwind alone
 #   LIBDIR/libc++experimental.a  the experimental parts of libc++
 #   LIBDIR/libpthread.a   empty, when the C library has the threads
+#   usr/share/zoneinfo/tzdata.zi, leap-seconds.list
+#                         the time zone database of std::chrono
 #
 # When the C library has POSIX threads (picolibc's UNIX layer: IRIX,
-# Solaris and the BSDs), the libraries have the thread support of C++:
+# Solaris, the BSDs, SCO, AIX and AIX PS/2), the libraries have the thread
+# support of C++:
 # std::thread, std::jthread, mutexes, condition variables, futures, atomic
 # waits and thread_local. The threads are in user mode on one kernel
 # thread. Otherwise the libraries are for one thread. std::chrono's
-# steady_clock needs clock_gettime. There is no time zone database. All
-# else of the library is there: iostreams, locales (the "C" locale),
+# steady_clock needs clock_gettime. The time zone database (std::chrono::
+# tzdb, with -fexperimental-library) reads tzdata.zi from $TZDIR, or else
+# from /usr/share/zoneinfo. All else of the library is there: iostreams,
+# locales (the "C" and "C.UTF-8" locales),
 # <format>, <print>, <ranges>, <filesystem>, coroutines and
 # std::random_device.
 #
@@ -110,7 +119,7 @@ cmake -G Ninja -S "$LLVM_SRC/runtimes" -B "$b" \
   -DLIBCXX_CXX_ABI=libcxxabi -DLIBCXX_USE_COMPILER_RT=ON \
   -DLIBCXX_ENABLE_THREADS=$threads -DLIBCXX_HAS_PTHREAD_API=$threads \
   -DLIBCXX_ENABLE_MONOTONIC_CLOCK=$monotonic \
-  -DLIBCXX_ENABLE_RANDOM_DEVICE=ON -DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF \
+  -DLIBCXX_ENABLE_RANDOM_DEVICE=ON -DLIBCXX_ENABLE_TIME_ZONE_DATABASE=ON \
   -DLIBCXX_INCLUDE_BENCHMARKS=OFF -DLIBCXX_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_TESTS=OFF \
   ${CMAKE_ARGS:-} >"$WORK/cmake.log" 2>&1 ||
   { tail -20 "$WORK/cmake.log"; exit 1; }
@@ -128,5 +137,16 @@ done
 # threads are in libc.a: libpthread.a is empty.
 if [ $threads = ON ] && [ ! -f "$sysroot/$LIBDIR/libpthread.a" ]; then
   "$BIN/llvm-ar" rc "$sysroot/$LIBDIR/libpthread.a"
+fi
+# The time zone database: the target's own zoneinfo files are compiled
+# (tzfile), and libc++ reads the text form, tzdata.zi.
+TZDATA=${TZDATA:-/usr/share/zoneinfo}
+if [ -f "$TZDATA/tzdata.zi" ]; then
+  mkdir -p "$sysroot/usr/share/zoneinfo"
+  for f in tzdata.zi leap-seconds.list; do
+    [ ! -f "$TZDATA/$f" ] || cp "$TZDATA/$f" "$sysroot/usr/share/zoneinfo/$f"
+  done
+else
+  echo "build-libcxx.sh: no $TZDATA/tzdata.zi: the sysroot has no time zone data" >&2
 fi
 echo "C++ library written to $sysroot"

@@ -53,7 +53,7 @@ meson setup "$pb" "$PICOLIBC_SRC" \
   --cross-file "$PICOLIBC_SRC/scripts/cross-clang-$triple.txt" \
   -Dc_args="$flags" \
   -Dos-aixps2=true -Dmultilib=false -Dpicocrt=false \
-  -Dsemihost=false -Dtests=false -Dposix-console=true -Dsingle-thread=true \
+  -Dsemihost=false -Dtests=false -Dposix-console=true -Dsingle-thread=true -Dmb-capable=true \
   -Dthread-local-storage=false -Dspecsdir=none \
   --prefix="$pi" >"$WORK/picolibc.log" 2>&1 ||
   { tail -20 "$WORK/picolibc.log"; exit 1; }

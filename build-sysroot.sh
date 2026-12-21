@@ -69,7 +69,7 @@ build() {
     --cross-file "$PICOLIBC_SRC/scripts/cross-clang-powerpc-ibm-aix.txt" \
     -Dc_args="$flags" \
     -Dos-aix=true -Dmultilib=false -Dpicocrt=false \
-    -Dsemihost=false -Dtests=false -Dposix-console=true -Dsingle-thread=true \
+    -Dsemihost=false -Dtests=false -Dposix-console=true -Dsingle-thread=true -Dmb-capable=true \
     -Dthread-local-storage=false -Dspecsdir=none \
     --prefix="$pi" >"$w/picolibc.log" 2>&1 ||
     { tail -20 "$w/picolibc.log"; exit 1; }

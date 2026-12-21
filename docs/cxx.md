@@ -24,6 +24,11 @@ Use `clang++` to link. It adds `-lc++`.
 
 - Exceptions, RTTI, coroutines, `<ranges>`, `<format>`, `<print>`,
   `<expected>`, `<mdspan>`, `<flat_map>`, iostreams.
+- Threads: `std::thread`, `std::jthread`, mutexes, condition variables,
+  futures, latches and barriers. The threads are in user mode, on one
+  kernel thread, and the scheduler is cooperative: a thread runs until it
+  waits, sleeps or yields. On AIX (PowerPC) the context switch is
+  `libos/unix/unix-context-xcoff.c` of picolibc.
 - `thread_local` variables. clang compiles them as emulated TLS
   (`__emutls_get_address` in picolibc), because these kernels give no
   thread pointer to a static program. On AIX, clang calls
@@ -31,30 +36,45 @@ Use `clang++` to link. It adds `-lc++`.
 - `std::chrono::steady_clock` and `system_clock`. The C library makes
   `clock_gettime` from `gettimeofday`. The monotonic clock does not go
   back when the date is set back.
+- The time zone database (`std::chrono::tzdb`, `locate_zone`,
+  `zoned_time`), with `-fexperimental-library`. libc++ reads `tzdata.zi`
+  from the directory in `TZDIR`, or else from `/usr/share/zoneinfo`. The
+  sysroots have the file in `usr/share/zoneinfo`: copy it to the target
+  system.
+- The `"C.UTF-8"` locale.
 - `std::random_device`, which reads `/dev/urandom` or `/dev/random`.
 - 64-bit atomic operations. picolibc does them as plain operations. This
-  is safe because the program has one thread.
+  is safe because only one thread runs at a time.
 - `<filesystem>`: paths, files, `file_size`, `remove` and `rename`.
+- AIX PS/2 also: `directory_iterator`, `remove_all`, hard links,
+  permissions, `current_path`, `canonical` and `space`. These use the
+  System V Release 3 calls (`link` 9, `chmod` 15, `utime` 30, `statfs`
+  35, `fcntl` 62, `getdents` 81, `poll` 87), which AIX PS/2 numbers as
+  System V does for its old calls.
 
 ## Limits
 
-- Threads: there is no `std::thread`, `std::mutex` or other thread
-  support. The C library has no threads for AIX or AIX PS/2.
-- `<filesystem>` cannot list a directory, make links, change the
-  permissions or the size of a file, read the current directory or the
-  free space of a file system. These operations fail with `ENOSYS`
-  (`std::errc::function_not_supported`). The names and numbers of these
-  kernel calls are not known for each AIX release, thus the C library
-  does not use them.
-- Locales: only the `"C"` locale.
-- Time zones: `std::chrono::tzdb` and `zoned_time` are not in the library.
+- AIX (PowerPC): `<filesystem>` cannot list a directory, make links,
+  change the permissions or the size of a file, read the current
+  directory or the free space of a file system. These operations fail
+  with `ENOSYS` (`std::errc::function_not_supported`). The kernel exports
+  these calls by name (`/unix`), and no source that we can use names them
+  for each AIX release, thus the C library does not import them.
+- AIX (PowerPC): a thread that sleeps waits in a loop that reads the
+  clock, for the same reason (no sleep call is imported).
+- AIX PS/2: symbolic links, `resize_file` and `fchmod` fail with
+  `ENOSYS`. AIX PS/2 has these calls with numbers of its own, which are
+  not known.
+- Threads are cooperative: there is no parallel run.
+- Locales: only `"C"` and `"C.UTF-8"`.
 
 ## The test
 
 `examples/cxx26test.cpp` checks the parts above.
 
 - `tests/run-tests.sh` builds it for AIX 4.3 with `-O0` and `-O2`, and
-  for AIX 3.2 with `-O2`, and runs it in aixrun.
+  for AIX 3.2 with `-O2` (all with `-fexperimental-library`), and runs it
+  in aixrun with `TZDIR` set to the sysroot's `usr/share/zoneinfo`.
 - `tests/run-tests-ps2.sh` builds it with `-O0` and `-O2` and runs it in
   aixps2run.
 

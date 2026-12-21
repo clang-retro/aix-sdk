@@ -103,14 +103,17 @@ else
   bad "build hello"
 fi
 # C++26 with libc++, exceptions, RTTI, thread_local and <filesystem>
-# (examples/cxx26test.cpp). The library is for one thread. AIX 3.2 has
-# the library built for the POWER.
+# (examples/cxx26test.cpp), with threads, time zones (tzdata.zi in the
+# sysroot, TZDIR) and the UTF-8 locale. AIX 3.2 has the library built for
+# the POWER.
 if [ "${CXXTEST:-yes}" != no ]; then
+  TZDIR=$(cd "$SYSROOT" && pwd)/usr/share/zoneinfo
+  export TZDIR
   for t in aix4.3:-O0:4 aix4.3:-O2:4 aix3.2:-O2:3; do
     v=${t%%:*} rest=${t#*:} o=${rest%%:*} rel=${rest#*:}
     n=$v$o
     if $CXX --target=powerpc-ibm-$v --sysroot=$SYSROOT -fuse-ld=lld -Wall -Werror \
-        -std=c++26 $o "$here/examples/cxx26test.cpp" -o "$out/cxx26test-$n"; then
+        -std=c++26 -fexperimental-library $o "$here/examples/cxx26test.cpp" -o "$out/cxx26test-$n"; then
       ok "build cxx26test-$n"
       RELEASE=$rel; check "cxx26test-$n" 0 "cxx26test: static destructor ran" "./cxx26test-$n"
       RELEASE=

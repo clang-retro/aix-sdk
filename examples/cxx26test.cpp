@@ -17,9 +17,11 @@
 // Where the library has them, it also checks threads (std::jthread,
 // mutexes, condition variables, futures, atomic waits, latches, barriers,
 // thread_local), <filesystem> (in a directory that it makes in the
-// current directory and removes), std::random_device and the clocks. It
-// writes "cxx26test: threads off" and similar lines for the parts that the
-// library does not have.
+// current directory and removes), std::random_device, the clocks, the time
+// zone database (build with -fexperimental-library; set TZDIR to the
+// directory of tzdata.zi) and the "C.UTF-8" locale. It writes "cxx26test:
+// threads off" and similar lines for the parts that the library or the
+// system does not have.
 
 #include <algorithm>
 #include <atomic>
@@ -34,6 +36,7 @@
 #include <format>
 #include <functional>
 #include <iostream>
+#include <locale>
 #include <map>
 #include <mdspan>
 #include <memory>
@@ -621,6 +624,39 @@ void test_system() {
   in >> word;
   check(word == "twelve", "ifstream");
   in.close();
+  // Calls that a system layer may not have fail with ENOSYS, and calls that
+  // an emulator does not have can fail with EOPNOTSUPP (qemu-solaris has no
+  // F_FREESP): the check then accepts these errors and says so.
+  auto maybe = [](const char *what, auto &&op) {
+    try {
+      check(op(), what);
+    } catch (const fs::filesystem_error &e) {
+      check(e.code() == std::errc::function_not_supported ||
+                e.code() == std::errc::operation_not_supported,
+            what);
+      std::printf("cxx26test: %s off\n", what);
+    }
+  };
+  maybe("filesystem: symlink", [&] {
+    fs::create_symlink("b.txt", dir / "l.txt");
+    bool ok = fs::is_symlink(fs::symlink_status(dir / "l.txt")) &&
+              fs::read_symlink(dir / "l.txt") == "b.txt" && fs::file_size(dir / "l.txt") == 12;
+    fs::remove(dir / "l.txt");
+    return ok;
+  });
+  maybe("filesystem: resize_file", [&] {
+    fs::resize_file(dir / "b.txt", 6);
+    return fs::file_size(dir / "b.txt") == 6;
+  });
+  maybe("filesystem: current_path", [&] {
+    return fs::current_path().is_absolute() &&
+           fs::canonical(dir / "b.txt") == fs::canonical(fs::current_path()) / dir / "b.txt";
+  });
+  maybe("filesystem: space", [&] { return fs::space(dir).capacity > 0; });
+  maybe("filesystem: permissions", [&] {
+    fs::permissions(dir / "b.txt", fs::perms::owner_read | fs::perms::owner_write);
+    return (fs::status(dir / "b.txt").permissions() & fs::perms::owner_exec) == fs::perms::none;
+  });
   // Some system layers (SCO and AIX) cannot read directories: their
   // opendir fails with ENOSYS.
   bool listing = true;
@@ -674,6 +710,45 @@ void test_system() {
         "chrono format");
 }
 
+/// Checks the time zone database (tzdata.zi in $TZDIR, with
+/// -fexperimental-library) and the UTF-8 locale.
+void test_zones_and_locales() {
+#if defined(_LIBCPP_HAS_EXPERIMENTAL_TZDB) && _LIBCPP_HAS_EXPERIMENTAL_TZDB && \
+    _LIBCPP_HAS_TIME_ZONE_DATABASE
+  using namespace std::chrono;
+  try {
+    const tzdb &db = get_tzdb();
+    check(!db.version.empty(), "time zone database");
+    auto noon_utc = sys_days(year(2026) / 7 / 1) + hours(16);
+    check(std::format("{:%F %H:%M}", locate_zone("America/New_York")->to_local(noon_utc)) ==
+              "2026-07-01 12:00",
+          "time zone: New York in summer");
+    zoned_time paris("Europe/Paris", sys_days(year(2026) / 1 / 1));
+    check(std::format("{:%H %Z}", paris) == "01 CET", "zoned_time");
+  } catch (const std::runtime_error &e) {
+    check(false, "time zone database");
+    std::printf("cxx26test: %s\n", e.what());
+  }
+#else
+  std::puts("cxx26test: time zones off");
+#endif
+  try {
+    std::locale utf8("C.UTF-8");
+    using cvt_t = std::codecvt<wchar_t, char, std::mbstate_t>;
+    const cvt_t &cvt = std::use_facet<cvt_t>(utf8);
+    std::mbstate_t state{};
+    const char in[] = "\xc3\xa9t\xc3\xa9"; // "ete" with two accents
+    const char *in_next = nullptr;
+    wchar_t out[8];
+    wchar_t *out_next = nullptr;
+    auto r = cvt.in(state, in, in + 5, in_next, out, out + 8, out_next);
+    check(r == std::codecvt_base::ok && out_next - out == 3 && out[0] == wchar_t(0xe9),
+          "locale C.UTF-8");
+  } catch (const std::runtime_error &) {
+    check(false, "locale C.UTF-8");
+  }
+}
+
 } // namespace
 
 /// Runs all of the checks and writes the result.
@@ -688,6 +763,7 @@ int main() {
   test_language();
   test_threads();
   test_system();
+  test_zones_and_locales();
   std::printf("cxx26test: %d checks, %d failures\n", checks, failures);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
